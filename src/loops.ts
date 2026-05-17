@@ -15,8 +15,11 @@ export function printToolCall(name: string, args: Record<string, unknown>) {
 }
 
 export function printToolResult(result: string) {
-  const preview = result.slice(0, 100);
-  process.stdout.write(`\n${C.dim}  → ${preview}${result.length > 100 ? "…" : ""}${C.reset}`);
+  const isError = result.startsWith("Error:");
+  const limit = isError ? 400 : 120;
+  const color = isError ? C.red : C.dim;
+  const preview = result.slice(0, limit);
+  process.stdout.write(`\n${color}  → ${preview}${result.length > limit ? "…" : ""}${C.reset}`);
 }
 
 export async function runAnthropicLoop(
