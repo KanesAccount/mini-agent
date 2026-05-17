@@ -9,6 +9,15 @@ import { C } from "./ansi.ts";
 
 export const SYSTEM = `You are a helpful terminal assistant. You have tools for reading files, listing directories, searching text, writing and editing workspace files, running approved local development commands, and saving notes. Keep responses concise and practical.`;
 
+let _stopCurrentSpinner: (() => void) | null = null;
+
+export function cancelCurrentSpinner() {
+  if (_stopCurrentSpinner) {
+    _stopCurrentSpinner();
+    _stopCurrentSpinner = null;
+  }
+}
+
 export function printToolCall(name: string, args: Record<string, unknown>) {
   const snippet = JSON.stringify(args);
   process.stdout.write(`\n${C.dim}tool use${C.reset}  ${C.yellow}${name}${C.reset}  ${C.dim}${snippet.slice(0, 80)}${snippet.length > 80 ? "…" : ""}${C.reset}`);
@@ -38,7 +47,8 @@ export async function runAnthropicLoop(
 
     const stopSpinner = startSpinner();
     let spinnerDone = false;
-    const ensureStop = () => { if (!spinnerDone) { spinnerDone = true; stopSpinner(); } };
+    const ensureStop = () => { if (!spinnerDone) { spinnerDone = true; _stopCurrentSpinner = null; stopSpinner(); } };
+    _stopCurrentSpinner = stopSpinner;
 
     const stream = await client.messages.stream({
       model: config.model,
@@ -48,22 +58,25 @@ export async function runAnthropicLoop(
       messages: toAnthropicMessages(history),
     }, { signal });
 
-    for await (const event of stream) {
-      if (event.type === "content_block_start" && event.content_block.type === "tool_use") {
-        ensureStop();
-        pendingTCs.set(event.index, { id: event.content_block.id, name: event.content_block.name, inputJson: "" });
-      } else if (event.type === "content_block_delta") {
-        if (event.delta.type === "text_delta") {
+    try {
+      for await (const event of stream) {
+        if (event.type === "content_block_start" && event.content_block.type === "tool_use") {
           ensureStop();
-          process.stdout.write(event.delta.text);
-          textOut += event.delta.text;
-        } else if (event.delta.type === "input_json_delta") {
-          const tc = pendingTCs.get(event.index);
-          if (tc) tc.inputJson += event.delta.partial_json;
+          pendingTCs.set(event.index, { id: event.content_block.id, name: event.content_block.name, inputJson: "" });
+        } else if (event.type === "content_block_delta") {
+          if (event.delta.type === "text_delta") {
+            ensureStop();
+            process.stdout.write(event.delta.text);
+            textOut += event.delta.text;
+          } else if (event.delta.type === "input_json_delta") {
+            const tc = pendingTCs.get(event.index);
+            if (tc) tc.inputJson += event.delta.partial_json;
+          }
         }
       }
+    } finally {
+      ensureStop();
     }
-    ensureStop();
 
     const final = await stream.finalMessage();
 
@@ -112,7 +125,8 @@ export async function runOpenAILoop(
 
     const stopSpinner = startSpinner();
     let spinnerDone = false;
-    const ensureStop = () => { if (!spinnerDone) { spinnerDone = true; stopSpinner(); } };
+    const ensureStop = () => { if (!spinnerDone) { spinnerDone = true; _stopCurrentSpinner = null; stopSpinner(); } };
+    _stopCurrentSpinner = stopSpinner;
 
     const stream = client.chat.completions.stream({
       model: config.model,
@@ -120,26 +134,29 @@ export async function runOpenAILoop(
       tools: OPENAI_TOOLS,
     }, { signal } as any);
 
-    for await (const chunk of stream) {
-      const delta = chunk.choices[0]?.delta;
-      if (delta?.content) {
-        ensureStop();
-        process.stdout.write(delta.content);
-        textOut += delta.content;
-      }
-      if (delta?.tool_calls) {
-        ensureStop();
-        for (const tc of delta.tool_calls) {
-          if (!pendingTCs[tc.index]) {
-            pendingTCs[tc.index] = { id: "", name: "", argsJson: "" };
+    try {
+      for await (const chunk of stream) {
+        const delta = chunk.choices[0]?.delta;
+        if (delta?.content) {
+          ensureStop();
+          process.stdout.write(delta.content);
+          textOut += delta.content;
+        }
+        if (delta?.tool_calls) {
+          ensureStop();
+          for (const tc of delta.tool_calls) {
+            if (!pendingTCs[tc.index]) {
+              pendingTCs[tc.index] = { id: "", name: "", argsJson: "" };
+            }
+            if (tc.id) pendingTCs[tc.index].id = tc.id;
+            if (tc.function?.name) pendingTCs[tc.index].name = tc.function.name;
+            if (tc.function?.arguments) pendingTCs[tc.index].argsJson += tc.function.arguments;
           }
-          if (tc.id) pendingTCs[tc.index].id = tc.id;
-          if (tc.function?.name) pendingTCs[tc.index].name = tc.function.name;
-          if (tc.function?.arguments) pendingTCs[tc.index].argsJson += tc.function.arguments;
         }
       }
+    } finally {
+      ensureStop();
     }
-    ensureStop();
 
     const final = await stream.finalChatCompletion();
     const finishReason = final.choices[0]?.finish_reason;
@@ -286,7 +303,8 @@ export async function runOpenAIResponsesLoop(
 
     const stopSpinner = startSpinner();
     let spinnerDone = false;
-    const ensureStop = () => { if (!spinnerDone) { spinnerDone = true; stopSpinner(); } };
+    const ensureStop = () => { if (!spinnerDone) { spinnerDone = true; _stopCurrentSpinner = null; stopSpinner(); } };
+    _stopCurrentSpinner = stopSpinner;
 
     const response = await fetch(`${CHATGPT_BASE_URL}/codex/responses`, {
       method: "POST",
@@ -311,46 +329,49 @@ export async function runOpenAIResponsesLoop(
     const streamedToolCalls: ToolCall[] = [];
     let streamCompleted = false;
 
-    for await (const event of parseCodexSSE(response)) {
-      const type = typeof event.type === "string" ? event.type : "";
+    try {
+      for await (const event of parseCodexSSE(response)) {
+        const type = typeof event.type === "string" ? event.type : "";
 
-      if (type === "response.output_item.done") {
-        ensureStop();
-        const item = event.item as Record<string, unknown> | undefined;
-        if (item?.type === "function_call") {
-          const argsStr = (item.arguments as string) || "{}";
-          streamedToolCalls.push({
-            id: item.call_id as string,
-            name: item.name as string,
-            args: (() => { try { return JSON.parse(argsStr); } catch { return {}; } })(),
-          });
+        if (type === "response.output_item.done") {
+          ensureStop();
+          const item = event.item as Record<string, unknown> | undefined;
+          if (item?.type === "function_call") {
+            const argsStr = (item.arguments as string) || "{}";
+            streamedToolCalls.push({
+              id: item.call_id as string,
+              name: item.name as string,
+              args: (() => { try { return JSON.parse(argsStr); } catch { return {}; } })(),
+            });
+          }
+        } else if (type === "response.output_text.delta") {
+          ensureStop();
+          const delta = (event.delta as string) || "";
+          process.stdout.write(delta);
+          textOut += delta;
+        } else if (type === "response.completed" || type === "response.done" || type === "response.incomplete") {
+          ensureStop();
+          const r = event.response as Record<string, unknown> | undefined;
+          if (r) {
+            completedModel = (r.model as string) || config.model;
+            const usage = r.usage as Record<string, unknown> | undefined;
+            inputTokens = (usage?.input_tokens as number) ?? 0;
+            outputTokens = (usage?.output_tokens as number) ?? 0;
+          }
+          streamCompleted = true;
+        } else if (type === "response.failed") {
+          ensureStop();
+          const r = event.response as Record<string, unknown> | undefined;
+          const err = r?.error as Record<string, unknown> | undefined;
+          throw new Error((err?.message as string) || "Response failed");
+        } else if (type === "error") {
+          ensureStop();
+          throw new Error((event.message as string) || "Stream error");
         }
-      } else if (type === "response.output_text.delta") {
-        ensureStop();
-        const delta = (event.delta as string) || "";
-        process.stdout.write(delta);
-        textOut += delta;
-      } else if (type === "response.completed" || type === "response.done" || type === "response.incomplete") {
-        ensureStop();
-        const r = event.response as Record<string, unknown> | undefined;
-        if (r) {
-          completedModel = (r.model as string) || config.model;
-          const usage = r.usage as Record<string, unknown> | undefined;
-          inputTokens = (usage?.input_tokens as number) ?? 0;
-          outputTokens = (usage?.output_tokens as number) ?? 0;
-        }
-        streamCompleted = true;
-      } else if (type === "response.failed") {
-        ensureStop();
-        const r = event.response as Record<string, unknown> | undefined;
-        const err = r?.error as Record<string, unknown> | undefined;
-        throw new Error((err?.message as string) || "Response failed");
-      } else if (type === "error") {
-        ensureStop();
-        throw new Error((event.message as string) || "Stream error");
       }
+    } finally {
+      ensureStop();
     }
-    ensureStop();
 
     if (!streamCompleted) { process.stdout.write("\n"); break; }
 

@@ -7,7 +7,7 @@ import { loadCredentials, fetchOllamaModels } from "./src/credentials.ts";
 import { Session } from "./src/session.ts";
 import { initSpinnerEffects, printBanner, readUserInput } from "./src/ui.ts";
 import { expandAtRefs } from "./src/tools.ts";
-import { runAnthropicLoop, runOpenAILoop, runOpenAIResponsesLoop } from "./src/loops.ts";
+import { runAnthropicLoop, runOpenAILoop, runOpenAIResponsesLoop, cancelCurrentSpinner } from "./src/loops.ts";
 import { handleSlash } from "./src/commands.ts";
 import { C } from "./src/ansi.ts";
 import type { InternalMsg, Clients } from "./src/types.ts";
@@ -77,7 +77,8 @@ async function main() {
     const ac = new AbortController();
     const onSigint = () => {
       ac.abort();
-      process.stdout.write(`\n${C.dim}Cancelled.${C.reset}\n`);
+      cancelCurrentSpinner();
+      process.stdout.write(`\r\x1b[2K\n${C.dim}Cancelled.${C.reset}\n`);
     };
     process.on("SIGINT", onSigint);
 
