@@ -74,25 +74,36 @@ async function main() {
     session.append("user", { text: userText });
     history.push({ role: "user", text: userText });
 
+    const ac = new AbortController();
+    const onSigint = () => {
+      ac.abort();
+      process.stdout.write(`\n${C.dim}Cancelled.${C.reset}\n`);
+    };
+    process.on("SIGINT", onSigint);
+
     try {
       if (config.provider === "anthropic") {
         if (!clients.anthropic) { console.error(`\n${C.red}No Anthropic key — run /login anthropic.${C.reset}\n`); history.pop(); continue; }
-        await runAnthropicLoop(clients.anthropic, config, session, history);
+        await runAnthropicLoop(clients.anthropic, config, session, history, ac.signal);
       } else if (config.provider === "ollama") {
-        await runOpenAILoop(clients.ollama, config, session, history);
+        await runOpenAILoop(clients.ollama, config, session, history, ac.signal);
       } else {
         if (!clients.openai) { console.error(`\n${C.red}No OpenAI key — run /login openai.${C.reset}\n`); history.pop(); continue; }
         if (clients.openaiIsAccessToken) {
-          await runOpenAIResponsesLoop(clients.openai, config, session, history, clients.openaiRawKey);
+          await runOpenAIResponsesLoop(clients.openai, config, session, history, clients.openaiRawKey, ac.signal);
         } else {
-          await runOpenAILoop(clients.openai, config, session, history);
+          await runOpenAILoop(clients.openai, config, session, history, ac.signal);
         }
       }
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      console.error(`\n${C.red}Error: ${msg}${C.reset}\n`);
+      if (!ac.signal.aborted) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.error(`\n${C.red}Error: ${msg}${C.reset}\n`);
+      }
       while (history.length && history[history.length - 1].role !== "user") history.pop();
       history.pop();
+    } finally {
+      process.off("SIGINT", onSigint);
     }
   }
 }

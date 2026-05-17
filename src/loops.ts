@@ -26,9 +26,11 @@ export async function runAnthropicLoop(
   client: Anthropic,
   config: Config,
   session: Session,
-  history: InternalMsg[]
+  history: InternalMsg[],
+  signal?: AbortSignal,
 ) {
   while (true) {
+    if (signal?.aborted) break;
     process.stdout.write("\n");
 
     let textOut = "";
@@ -44,7 +46,7 @@ export async function runAnthropicLoop(
       system: SYSTEM,
       tools: ANTHROPIC_TOOLS,
       messages: toAnthropicMessages(history),
-    });
+    }, { signal });
 
     for await (const event of stream) {
       if (event.type === "content_block_start" && event.content_block.type === "tool_use") {
@@ -82,6 +84,7 @@ export async function runAnthropicLoop(
     if (final.stop_reason !== "tool_use") { process.stdout.write("\n"); break; }
 
     for (const tc of toolCalls) {
+      if (signal?.aborted) break;
       printToolCall(tc.name, tc.args);
       session.append("tool_call", { callId: tc.id, name: tc.name, args: tc.args });
       const result = capToolResult(runTool(tc.name, tc.args, config), tc.name);
@@ -97,9 +100,11 @@ export async function runOpenAILoop(
   client: OpenAI,
   config: Config,
   session: Session,
-  history: InternalMsg[]
+  history: InternalMsg[],
+  signal?: AbortSignal,
 ) {
   while (true) {
+    if (signal?.aborted) break;
     process.stdout.write("\n");
 
     let textOut = "";
@@ -113,7 +118,7 @@ export async function runOpenAILoop(
       model: config.model,
       messages: [{ role: "system", content: SYSTEM }, ...toOpenAIMessages(history)],
       tools: OPENAI_TOOLS,
-    });
+    }, { signal } as any);
 
     for await (const chunk of stream) {
       const delta = chunk.choices[0]?.delta;
@@ -158,6 +163,7 @@ export async function runOpenAILoop(
     if (finishReason !== "tool_calls") { process.stdout.write("\n"); break; }
 
     for (const tc of toolCalls) {
+      if (signal?.aborted) break;
       printToolCall(tc.name, tc.args);
       session.append("tool_call", { callId: tc.id, name: tc.name, args: tc.args });
       const result = capToolResult(runTool(tc.name, tc.args, config), tc.name);
@@ -266,10 +272,12 @@ export async function runOpenAIResponsesLoop(
   session: Session,
   history: InternalMsg[],
   accessToken: string,
+  signal?: AbortSignal,
 ) {
   const accountId = extractChatGptAccountId(accessToken);
 
   while (true) {
+    if (signal?.aborted) break;
     process.stdout.write("\n");
 
     let textOut = "";
@@ -291,6 +299,7 @@ export async function runOpenAIResponsesLoop(
         "content-type": "application/json",
       },
       body: JSON.stringify(buildCodexBody(config, history)),
+      signal,
     });
 
     if (!response.ok) {
@@ -355,6 +364,7 @@ export async function runOpenAIResponsesLoop(
     if (streamedToolCalls.length === 0) { process.stdout.write("\n"); break; }
 
     for (const tc of streamedToolCalls) {
+      if (signal?.aborted) break;
       printToolCall(tc.name, tc.args);
       session.append("tool_call", { callId: tc.id, name: tc.name, args: tc.args });
       const result = capToolResult(runTool(tc.name, tc.args, config), tc.name);
