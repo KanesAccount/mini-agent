@@ -73,7 +73,7 @@ export function resolveExistingInsideAny(roots: string[], requested: string): st
       errors.push(e instanceof Error ? e.message : String(e));
     }
   }
-  throw new Error(errors[0] ?? `Path outside allowed directories: ${requested}`);
+  throw new Error(errors[0] || `Path outside allowed directories: ${requested}`);
 }
 
 export function resolveNewFileInside(root: string, requested: string): string {

@@ -199,12 +199,22 @@ export function runTool(name: string, args: Record<string, unknown>, config: Con
         const pattern = stringArg(args, "pattern");
         if (!pattern) return "Error: missing required argument 'pattern'";
         const searchPath = resolveExistingInsideAny(workspaceRoots, stringArg(args, "path") ?? ".");
-        const result = spawnSync("grep", ["-rn", "--", pattern, searchPath], {
+        const result = spawnSync("grep", [
+          "-rn",
+          "--exclude-dir=node_modules",
+          "--exclude-dir=.git",
+          "--exclude-dir=dist",
+          "--exclude-dir=.angular",
+          "--exclude-dir=.next",
+          "--",
+          pattern,
+          searchPath,
+        ], {
           cwd: WORKSPACE_ROOT,
           encoding: "utf8",
           shell: false,
           stdio: ["ignore", "pipe", "pipe"],
-          timeout: 10_000,
+          timeout: 15_000,
         });
         if (result.error) throw result.error;
         if (result.status === 1) return "(no matches)";
@@ -271,7 +281,8 @@ export function runTool(name: string, args: Record<string, unknown>, config: Con
         return `Unknown tool: ${name}`;
     }
   } catch (e: unknown) {
-    return `Error: ${e instanceof Error ? e.message : String(e)}`;
+    const msg = e instanceof Error ? (e.message || "unknown error") : String(e);
+    return `Error: ${msg}`;
   }
 }
 
