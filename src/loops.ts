@@ -193,9 +193,15 @@ function buildCodexBody(config: Config, history: InternalMsg[]) {
     if (msg.role === "user") {
       input.push({ role: "user", content: msg.text });
     } else if (msg.role === "assistant") {
-      if (msg.text) input.push({ role: "assistant", content: msg.text });
-      for (const tc of msg.toolCalls) {
-        input.push({ type: "function_call", call_id: tc.id, name: tc.name, arguments: JSON.stringify(tc.args) });
+      // Responses API uses a flat item list — function_call items must not be
+      // preceded by a role:"assistant" text item in the same turn, or the API
+      // loses track of the call_id when matching function_call_output items.
+      if (msg.toolCalls.length > 0) {
+        for (const tc of msg.toolCalls) {
+          input.push({ type: "function_call", call_id: tc.id, name: tc.name, arguments: JSON.stringify(tc.args) });
+        }
+      } else if (msg.text) {
+        input.push({ role: "assistant", content: msg.text });
       }
     } else {
       input.push({ type: "function_call_output", call_id: msg.toolCallId, output: msg.result });
