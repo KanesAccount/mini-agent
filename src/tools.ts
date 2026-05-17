@@ -6,6 +6,7 @@ import { C } from "./ansi.ts";
 import {
   WORKSPACE_ROOT,
   MINI_AGENT_TMP,
+  workspaceRoots,
   expandHomePath,
   resolveExistingInside,
   resolveExistingInsideAny,
@@ -42,7 +43,7 @@ export function capToolResult(result: string, toolName: string): string {
 export function expandAtRefs(input: string): string {
   return input.replace(/@(\S+)/g, (match, filePath) => {
     try {
-      const resolved = resolveExistingInsideAny([WORKSPACE_ROOT, MINI_AGENT_TMP], filePath);
+      const resolved = resolveExistingInsideAny([...workspaceRoots, MINI_AGENT_TMP], filePath);
       const content = fs.readFileSync(resolved, "utf8");
       return `\n[File: ${resolved}]\n${content}\n`;
     } catch {
@@ -185,11 +186,11 @@ export function runTool(name: string, args: Record<string, unknown>, config: Con
       case "read_file": {
         const filePath = stringArg(args, "path");
         if (!filePath) return "Error: missing required argument 'path'";
-        return fs.readFileSync(resolveExistingInside(WORKSPACE_ROOT, filePath), "utf8");
+        return fs.readFileSync(resolveExistingInsideAny(workspaceRoots, filePath), "utf8");
       }
 
       case "list_files": {
-        const dirPath = resolveExistingInside(WORKSPACE_ROOT, stringArg(args, "path") ?? ".");
+        const dirPath = resolveExistingInsideAny(workspaceRoots, stringArg(args, "path") ?? ".");
         const entries = fs.readdirSync(dirPath, { withFileTypes: true });
         return entries.map((e) => `${e.isDirectory() ? "d" : "f"}  ${e.name}`).join("\n") || "(empty)";
       }
@@ -197,7 +198,7 @@ export function runTool(name: string, args: Record<string, unknown>, config: Con
       case "search_text": {
         const pattern = stringArg(args, "pattern");
         if (!pattern) return "Error: missing required argument 'pattern'";
-        const searchPath = resolveExistingInside(WORKSPACE_ROOT, stringArg(args, "path") ?? ".");
+        const searchPath = resolveExistingInsideAny(workspaceRoots, stringArg(args, "path") ?? ".");
         const result = spawnSync("grep", ["-rn", "--", pattern, searchPath], {
           cwd: WORKSPACE_ROOT,
           encoding: "utf8",
@@ -222,10 +223,10 @@ export function runTool(name: string, args: Record<string, unknown>, config: Con
         const content = stringArg(args, "content");
         if (!filePath) return "Error: missing required argument 'path'";
         if (content === null) return "Error: missing required argument 'content'";
-        const candidate = path.resolve(fs.realpathSync(WORKSPACE_ROOT), expandHomePath(filePath));
+        const candidate = path.resolve(expandHomePath(filePath));
         const resolved = fs.existsSync(candidate)
-          ? resolveExistingInside(WORKSPACE_ROOT, filePath)
-          : resolveNewFileInside(WORKSPACE_ROOT, filePath);
+          ? resolveExistingInsideAny(workspaceRoots, filePath)
+          : resolveNewFileInside(WORKSPACE_ROOT, filePath); // new files only in launch dir
         ensureWorkspaceParent(resolved);
         fs.writeFileSync(resolved, content, "utf8");
         return `Wrote ${content.length.toLocaleString()} chars to ${resolved}`;
@@ -241,7 +242,7 @@ export function runTool(name: string, args: Record<string, unknown>, config: Con
         if (newText === null) return "Error: missing required argument 'new_text'";
         if (oldText.length === 0) return "Error: 'old_text' must not be empty";
 
-        const resolved = resolveExistingInside(WORKSPACE_ROOT, filePath);
+        const resolved = resolveExistingInsideAny(workspaceRoots, filePath);
         const before = fs.readFileSync(resolved, "utf8");
         const matches = before.split(oldText).length - 1;
         if (matches === 0) return "Error: old_text not found.";

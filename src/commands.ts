@@ -4,7 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import type { InternalMsg, Config, Provider, Clients, SessionMeta } from "./types.ts";
 import { C } from "./ansi.ts";
-import { detectProvider, OLLAMA_BASE_URL } from "./config.ts";
+import { detectProvider, OLLAMA_BASE_URL, workspaceRoots, expandHomePath } from "./config.ts";
 import { saveCredential, fetchOllamaModels } from "./credentials.ts";
 import { loginOpenAIOAuth } from "./oauth.ts";
 import { Session, parseSessionMeta, loadSessionHistory } from "./session.ts";
@@ -32,6 +32,7 @@ ${C.bold}Commands:${C.reset}
   /tools                      List available tools
   /history                    Show conversation history
   /resume                     Resume a previous session
+  /workspace [path]           Add a directory to the workspace (no arg = list)
   /model <name>               Switch model (auto-detects provider by name)
   /login [anthropic|openai]   Save API key(s) to ~/.mini-agent/credentials.json
   /exit                       Quit
@@ -170,6 +171,35 @@ ${C.bold}Model examples:${C.reset}
         console.log(`${C.dim}${"─".repeat(cols)}${C.reset}`);
       }
       console.log();
+      return true;
+    }
+
+    case "/workspace": {
+      if (rest.length === 0) {
+        console.log(`\n${C.bold}Workspace roots:${C.reset}`);
+        for (const r of workspaceRoots) {
+          console.log(`  ${C.dim}${r}${C.reset}`);
+        }
+        console.log();
+        return true;
+      }
+      const raw = rest.join(" ");
+      const dir = path.resolve(expandHomePath(raw));
+      if (!fs.existsSync(dir)) {
+        console.log(`${C.red}Directory not found: ${dir}${C.reset}`);
+        return true;
+      }
+      if (!fs.statSync(dir).isDirectory()) {
+        console.log(`${C.red}Not a directory: ${dir}${C.reset}`);
+        return true;
+      }
+      if (workspaceRoots.includes(dir)) {
+        console.log(`${C.dim}Already in workspace: ${dir}${C.reset}`);
+        return true;
+      }
+      workspaceRoots.push(dir);
+      session.append("workspace_add", { path: dir });
+      console.log(`${C.green}✓ Added to workspace: ${dir}${C.reset}\n`);
       return true;
     }
 

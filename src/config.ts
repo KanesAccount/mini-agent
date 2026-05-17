@@ -10,6 +10,9 @@ export const CREDENTIALS_FILE = path.join(CONFIG_DIR, "credentials.json");
 export const WORKSPACE_ROOT = process.cwd();
 export const MINI_AGENT_TMP = path.join(CONFIG_DIR, "tmp");
 
+// Mutable list of allowed roots — starts with the launch dir, extended by /workspace.
+export const workspaceRoots: string[] = [WORKSPACE_ROOT];
+
 const DEFAULTS: Config = {
   model: "claude-opus-4-7",
   provider: "anthropic",

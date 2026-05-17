@@ -232,8 +232,9 @@ export const SLASH_COMMANDS = [
   { name: "compact", desc: "Summarise history to free context" },
   { name: "tools",   desc: "List available tools" },
   { name: "history", desc: "Show conversation history" },
-  { name: "resume",  desc: "Resume a previous session" },
-  { name: "model",   desc: "Switch model  (e.g. /model gpt-5.5)" },
+  { name: "resume",    desc: "Resume a previous session" },
+  { name: "workspace", desc: "Add a directory to the workspace" },
+  { name: "model",     desc: "Switch model  (e.g. /model gpt-5.5)" },
   { name: "login",   desc: "Save API key(s)" },
   { name: "exit",    desc: "Quit" },
 ];
